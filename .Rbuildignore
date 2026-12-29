@@ -12,3 +12,13 @@
 ^CRAN-SUBMISSION$
 ^cran-comments\.md$
 ^codecov\.yml$
+^_tmp$
+^test\.R$
+^tests_2\.R$
+^sim_ordered_mnlfa\.R$
+^Replication_Causal_inference_MNLFA\.R$
+^ordered_mnlfa_simulated\.dat$
+^sbx_setup\.sh$
+^\.DS_Store$
+^mxsem\.Rcheck$
+^mxsem_.*\.tar\.gz$

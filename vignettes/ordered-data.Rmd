@@ -1,0 +1,133 @@
+---
+title: "Ordered (Ordinal) Data"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Ordered (Ordinal) Data}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+  %\DeclareUnicodeCharacter{2194}{$\leftrightarrow$}
+  %\DeclareUnicodeCharacter{2192}{$\rightarrow$}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r setup}
+library(mxsem)
+library(OpenMx)
+```
+
+This vignette explains how to specify models with ordered (ordinal)
+indicators in **mxsem**. Ordered indicators are modeled through an underlying
+continuous *latent response* variable: the observed category is determined by
+which interval of thresholds the latent response falls into. Estimation is
+possible with DWLS (two-stage) or joint ML; **mxsem** chooses DWLS by default
+and switches to ML automatically when the model contains definition variables
+(DWLS cannot handle definition variables).
+
+## Preparing the data
+
+Ordered variables must be ordered factors in the data:
+
+```{r}
+dat <- myFADataRaw[, c("x1", "x2", "x3", "z1", "z2", "z3")]
+dat$z1 <- mxFactor(dat$z1, levels = c(0, 1))
+dat$z2 <- mxFactor(dat$z2, levels = c(0, 1))
+dat$z3 <- mxFactor(dat$z3, levels = c(0, 1, 2))
+```
+
+Pass the names of the ordered variables to `mxsem()` via the `ordered`
+argument:
+
+```{r, eval = FALSE}
+model <- '
+F1 =~ x1 + x2 + x3 + z1 + z2 + z3
+'
+fit <- mxsem(model, data = dat, ordered = c("z1", "z2", "z3")) |>
+  mxTryHardOrdinal()
+```
+
+## Thresholds
+
+Thresholds are specified with the `|` operator. The right-hand side names must
+be `t1`, `t2`, ... in ascending order, and their number must equal the number
+of categories minus one:
+
+```
+z3 | t1 + t2          # both thresholds freely estimated
+z1 | -1*t1            # threshold fixed at -1
+z2 | 0*t1             # threshold fixed at 0
+```
+
+Without explicit threshold syntax, all thresholds are estimated freely with
+starting values based on the standard normal distribution. Thresholds can also
+be defined by algebras, which is useful for moderated thresholds (see below).
+Use `set_starting_values()` if estimation fails with a "thresholds are not in
+ascending order" error.
+
+## Parameterizations: theta and delta
+
+Each ordered item needs two constraints for the model to be identified: a
+**scale** constraint and a **location** constraint for its latent response.
+**mxsem** implements two parameterizations:
+
+* `ordered_parameterization = "theta"` (default): the *residual* variance of
+  each ordered item is fixed to 1 and its mean to 0.
+* `ordered_parameterization = "delta"`: the *total* variance of each latent
+  response is fixed to 1 (or to the value given with the scaling notation
+  `z1 ~*~ z1`, e.g., `z1 ~*~ 2*z1`) and its mean to 0.
+* `ordered_parameterization = "none"`: no automatic constraints; you are
+  responsible for identification.
+
+If you specify variances or intercepts of ordered items manually (e.g.,
+`z1 ~~ 2*z1` or `z1 ~ 5*1`), the automatic constraints are skipped for that
+item. **Caution:** manually specified *moderated* variances, intercepts, or
+thresholds (via algebras with definition variables) do **not** provide scale or
+location constraints, because the indeterminacy can be absorbed into the
+moderation parameters. **mxsem** warns when an ordered item lacks these
+constraints. To identify such models, fix a threshold per item (e.g.,
+`z1 | 0*t1 + t2 + t3` fixes the location) and keep a scale anchor (e.g., a
+residual variance fixed at a constant), or let theta/delta supply the
+constraints.
+
+## Definition variables
+
+Definition variables (moderated parameters) work with ordered data under joint
+ML. Recommended practice:
+
+* Put moderated parameters in **named** algebras:
+  `{l2 := l0 + l1*data.age}*x2`.
+* For moderated thresholds, use algebras that guarantee ascending order, e.g.
+  chained increments:
+
+```
+z1 | {t1 := t0 + t1a*data.age}*t1 +
+     {t2 := t1 + exp(d2)}*t2 +
+     {t3 := t2 + exp(d3)}*t3
+```
+
+* Definition variables cannot be used directly as threshold modifiers
+  (`z1 | data.age*t1` is rejected); use an algebra instead.
+
+## Checking identification
+
+`mxsem()` warns at model-building time when an ordered item lacks a scale or
+location constraint. For a numerical check of the whole model, use
+`check_identification()` on the **fitted** model:
+
+```{r, eval = FALSE}
+fit <- mxsem(model, data = dat, ordered = c("z1", "z2", "z3")) |>
+  mxRun()
+check_identification(fit)
+```
+
+The function computes the Jacobian of the model-implied moments with respect
+to the free parameters and reports flat directions (parameter combinations
+that do not change the implied moments). Note that the check is performed at
+the current parameter values: at degenerate starting values (e.g., all
+loadings equal to 0) a model can be locally unidentified even though it is
+identified at the optimum, so pass a fitted model.

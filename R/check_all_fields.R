@@ -138,7 +138,7 @@ check_variance_algebras <- function(parameter_table) {
     (parameter_table$parameters$is_algebra)
   if (any(transformed_variances)) {
     message(
-      "Variances for the variabels [",
+      "Variances for the variables [",
       paste0(
         parameter_table$parameters$rhs[transformed_variances],
         collapse = ", "

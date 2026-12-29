@@ -30,9 +30,12 @@ with \code{OpenMx::mxData} can be used (e.g., \code{OpenMx::mxData(observed = co
 
 \item{ordered}{vector with names of the items that are ordered}
 
-\item{ordered_parameterization}{One of 'theta' or 'none'. When set to 'theta' (default), \emph{residual} variances of the latent factors
-underlying each ordered variable will be constrained to 1 and the means to 0. To freely estimate a residual variance, you have to give the
-parameter a name in the syntax (e.g., \code{z1 ~~ var_z1*z1}). When set to 'none', no scaling will be automatically implemented.}
+\item{ordered_parameterization}{One of 'theta', 'delta', or 'none'. When set to 'theta' (default), \emph{residual} variances of the latent factors
+underlying each ordered variable will be constrained to 1 and the means to 0. When set to 'delta', the \emph{total} variances of the latent
+responses are constrained to 1 (or to the value given in the \code{x ~*~ x} notation) and the means to 0. When set to 'none', no scaling will be
+automatically implemented. Note that each ordered item needs a scale and a location constraint for the model to be identified; mxsem warns
+when an ordered item lacks these (see \code{check_identification} for a numerical check of the fitted model). Manually specified (moderated)
+variances, intercepts, or thresholds do not provide these constraints.}
 
 \item{fitfunction}{one of the fit functions provided by OpenMx. Defaults to DWLS for ordered data and ML for everything else.}
 

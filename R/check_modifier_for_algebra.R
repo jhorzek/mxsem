@@ -37,7 +37,6 @@ preprocess_algebras_from_modifier <- function(
 
     if (grepl(pattern = ":=", x = cleaned_algebra)) {
       # already has a variable name
-      has_name <- TRUE
 
       splitted_algebra <- strsplit(x = cleaned_algebra, split = ":=")
       if (length(splitted_algebra) != 1) {
@@ -60,7 +59,6 @@ preprocess_algebras_from_modifier <- function(
       cleaned_algebra <- splitted_algebra[[1]][2]
     } else {
       # create new variable name
-      has_name <- FALSE
       # directed effect
       if (parameter_table$parameters$op[i] == "~") {
         from <- parameter_table$parameters$rhs[i]
@@ -143,12 +141,12 @@ preprocess_algebras_from_modifier <- function(
       )
     }
 
-    parameter_table$parameters$modifier[i] <- ifelse(
-      has_name,
-      new_name,
-      # the modifier will automatically be replaced with the label used above
-      ""
-    )
+    # Use the algebra name as the modifier. For =~/~/~~ this is identical to
+    # the default label that set_missing_modifiers would generate later; for
+    # thresholds (|) it is required so that the Thresholds matrix actually
+    # references the algebra (previously the modifier was left empty and the
+    # threshold was silently fixed at its starting value).
+    parameter_table$parameters$modifier[i] <- new_name
     parameter_table$parameters$free[i] <- FALSE
   }
   return(parameter_table)

@@ -3,7 +3,7 @@
 #' This function adds thresholds to the model based on the parameter table.
 #'
 #' @param mxMod The model to which thresholds will be added.
-#' @param parameter_table A parameter tableme containing the parameters to be checked.
+#' @param parameter_table A parameter table containing the parameters to be checked.
 #' @returns The model with thresholds added.
 #' @noRd
 add_threshold <- function(
@@ -23,6 +23,22 @@ add_threshold <- function(
     n_expected_levels <- length(levels(mxMod$data$observed[[ord]])) - 1
     # Check if we have explicitly defined thresholds
     pt_ord <- pt[pt$lhs == ord, , drop = FALSE]
+
+    if (any(grepl("^data\\.", pt_ord$modifier) %in% TRUE)) {
+      stop(
+        "Definition variables cannot be used directly as threshold modifiers for item '",
+        ord,
+        "'. Use an algebra instead, e.g., '{t1 := a + b*data.x}*t1'."
+      )
+    }
+    if (nrow(pt_ord) > 0 && !is.null(pt_ord$is_algebra) && any(pt_ord$is_algebra)) {
+      message(
+        "Thresholds of item '",
+        ord,
+        "' are defined by algebras. If estimation fails with 'thresholds are not in ",
+        "ascending order', set starting values via set_starting_values()."
+      )
+    }
     threshold_free <- c()
     threshold_value <- c()
     threshold_label <- c()
@@ -73,14 +89,19 @@ add_threshold <- function(
 #' @return nothing
 #' @noRd
 check_ordered_items <- function(pt, ordered) {
-  if ((nrow(pt) != 0) && !any(pt$lhs %in% ordered)) {
+  if (nrow(pt) == 0) {
+    return(invisible(NULL))
+  }
+  not_ordered <- unique(pt$lhs[!(pt$lhs %in% ordered)])
+  if (length(not_ordered) > 0) {
     stop(
       "You specified thresholds for ",
-      paste0(unique(pt$lhs), collapse = ", "),
-      " but did not specify that this item is ordered. Please add the item name to ",
-      "the 'ordered' vector or remove the threshold from the model syntax."
+      paste0(not_ordered, collapse = ", "),
+      " but these items are not declared as ordered. Please add the item name(s) to ",
+      "the 'ordered' vector or remove the thresholds from the model syntax."
     )
   }
+  invisible(NULL)
 }
 
 #' Check thresholds
@@ -244,7 +265,46 @@ parameterize_ordered <- function(
     ))
   }
   stop(
-    "Currenlty only ordered_parameterization = 'none', 'theta' or 'delta' are supported"
+    "Currently only ordered_parameterization = 'none', 'theta' or 'delta' are supported"
+  )
+}
+
+#' set_auto_row
+#'
+#' Sets the modifier and free flag of an automatically generated (non-user)
+#' row in the parameter table in place. If no such row exists, a new row is
+#' appended (unless append = FALSE). Modifying in place avoids duplicate,
+#' contradictory rows (e.g., a free and a fixed variance for the same variable)
+#' in the parameter table.
+#'
+#' @param pt the parameters data.frame of the parameter table
+#' @param lhs,op,rhs identify the row
+#' @param modifier the new modifier
+#' @param append should a new row be appended if no automatic row exists?
+#' @returns updated parameters data.frame
+#' @noRd
+set_auto_row <- function(pt, lhs, op, rhs, modifier, append = TRUE) {
+  idx <- which(pt$lhs == lhs & pt$op == op & pt$rhs == rhs & !pt$user)
+  if (length(idx) > 0) {
+    pt$modifier[idx[1]] <- modifier
+    pt$free[idx[1]] <- FALSE
+    return(pt)
+  }
+  if (!append) {
+    return(pt)
+  }
+  rbind(
+    pt,
+    data.frame(
+      lhs = lhs,
+      op = op,
+      rhs = rhs,
+      modifier = modifier,
+      lbound = "",
+      ubound = "",
+      free = FALSE,
+      user = FALSE
+    )
   )
 }
 
@@ -291,19 +351,7 @@ parameterize_ordered_theta <- function(parameter_table, ordered) {
           pt$user
       )
     ) {
-      pt <- rbind(
-        pt,
-        data.frame(
-          lhs = ord,
-          op = "~~",
-          rhs = ord,
-          modifier = "1",
-          lbound = "",
-          ubound = "",
-          free = FALSE,
-          user = FALSE
-        )
-      )
+      pt <- set_auto_row(pt, ord, "~~", ord, "1")
     }
 
     # Scale the means
@@ -315,19 +363,7 @@ parameterize_ordered_theta <- function(parameter_table, ordered) {
           pt$user
       )
     ) {
-      pt <- rbind(
-        pt,
-        data.frame(
-          lhs = ord,
-          op = "~",
-          rhs = "1",
-          modifier = "0",
-          lbound = "",
-          ubound = "",
-          free = FALSE,
-          user = FALSE
-        )
-      )
+      pt <- set_auto_row(pt, ord, "~", "1", "0")
     }
   }
 
@@ -402,7 +438,7 @@ parameterize_ordered_delta <- function(parameter_table, ordered) {
         pt$lhs == ord &
           pt$op == "~*~" &
           pt$rhs == ord &
-          (is.na(pt$modifier) || (pt$modifier == "")) &
+          (is.na(pt$modifier) | (pt$modifier == "")) &
           pt$user
       )
     ) {
@@ -410,10 +446,16 @@ parameterize_ordered_delta <- function(parameter_table, ordered) {
         pt$lhs == ord &
           pt$op == "~*~" &
           pt$rhs == ord &
-          (is.na(pt$modifier) || (pt$modifier == "")) &
+          (is.na(pt$modifier) | (pt$modifier == "")) &
           pt$user
       ] <- "1"
     }
+
+    # Neutralize automatically generated variance/intercept rows for this item;
+    # the delta constraint implemented in set_ordered_delta_constraints replaces
+    # them. This keeps the parameter table consistent with the fitted model.
+    pt <- set_auto_row(pt, ord, "~~", ord, "0", append = FALSE)
+    pt <- set_auto_row(pt, ord, "~", "1", "0", append = FALSE)
   }
 
   parameter_table$parameters <- pt
@@ -425,7 +467,7 @@ parameterize_ordered_delta <- function(parameter_table, ordered) {
 #' Adds the constraints required for the delta parameterization to the model. These
 #' are (1) variances of the latent variables of ordered items are set to 1 and (2)
 #' means of the latent variables of ordered items are set to 0. The implementation
-#' follows that found in lavaa. See
+#' follows that found in lavaan. See
 #' https://github.com/yrosseel/lavaan/blob/66f245e74b1075a002118b7c357261a63962030a/R/lav_representation_lisrel.R#L1865
 #'
 #' @param mxMod mxModel object
@@ -443,9 +485,28 @@ set_ordered_delta_constraints <- function(mxMod, parameter_table) {
   if (nrow(ordered_delta_pt) == 0) {
     return(mxMod)
   }
+  if (is.null(mxMod$A) || is.null(mxMod$S) || is.null(mxMod$M)) {
+    stop(
+      "The delta parameterization requires the A, S, and M matrices of a RAM ",
+      "model, but at least one of them is missing."
+    )
+  }
 
-  # First, we have to add the predicted means and covariances for all items to the model
+  # First, we have to add the predicted means and covariances for all items to the model.
+  # In RAM, the model-implied moments are
+  #   implied cov  = G %*% S %*% t(G)   and   implied means = G %*% t(M)
+  # with G = (I - A)^-1. The constraints below therefore have to be based on G,
+  # not on A (using A only accounts for direct effects and gives wrong
+  # constraints whenever an ordered item has endogenous predictors).
   dims <- dim(mxMod$S$values)
+  n_var <- dims[1]
+
+  # names for the identity matrix and G, avoiding collisions with user elements
+  existing_names <- c(names(mxMod@matrices), names(mxMod@algebras))
+  iden_name <- "mxsemIden"
+  g_name <- "mxsemG"
+  while (iden_name %in% existing_names) iden_name <- paste0(iden_name, "_")
+  while (g_name %in% existing_names) g_name <- paste0(g_name, "_")
 
   S_final <- mxMod$S
   S_final$name <- "S_final"
@@ -473,9 +534,24 @@ set_ordered_delta_constraints <- function(mxMod, parameter_table) {
 
   mxMod <- OpenMx::mxModel(
     mxMod,
-    OpenMx::mxAlgebraFromString(algString = "A %*% t(M)", name = "pred_means"),
+    OpenMx::mxMatrix(
+      type = "Full",
+      nrow = n_var,
+      ncol = n_var,
+      free = FALSE,
+      values = diag(n_var),
+      name = iden_name
+    ),
     OpenMx::mxAlgebraFromString(
-      algString = "A %*% S %*% t(A)",
+      algString = paste0("solve(", iden_name, " - A)"),
+      name = g_name
+    ),
+    OpenMx::mxAlgebraFromString(
+      algString = paste0(g_name, " %*% t(M)"),
+      name = "pred_means"
+    ),
+    OpenMx::mxAlgebraFromString(
+      algString = paste0(g_name, " %*% S %*% t(", g_name, ")"),
       name = "pred_cov"
     ),
     S_final,
@@ -490,16 +566,37 @@ set_ordered_delta_constraints <- function(mxMod, parameter_table) {
   for (i in seq_len(nrow(ordered_delta_pt))) {
     ord <- ordered_delta_pt$lhs[i]
     modifier <- ordered_delta_pt$modifier[i]
+    # an empty modifier means a scaling factor of 1 (e.g., 'x ~*~ x')
+    if (is.na(modifier) || modifier == "") {
+      modifier <- "1"
+    }
+    if (suppressWarnings(is.na(as.numeric(modifier)))) {
+      stop(
+        "The scaling factor in '", ord, " ~*~ ", ord,
+        "' must be numeric. Found: '", modifier, "'."
+      )
+    }
 
     item_index <- which(item_names == ord)
-    algebra_intercept <- paste0("-pred_means[", item_index, ", 1]")
+    if (length(item_index) == 0) {
+      stop("The ordered item '", ord, "' was not found in the model matrices.")
+    }
+    # Setting M_final[y] = -pred_means[y]/G[y,y] makes the implied mean of the
+    # latent response zero; setting S_final[y,y] = (modifier - pred_cov[y,y]) /
+    # G[y,y]^2 makes the implied total variance equal to the modifier. The
+    # divisors are 1 for recursive models and make the constraints exact in
+    # general (as long as ordered items do not cause each other).
+    algebra_intercept <- paste0(
+      "-pred_means[", item_index, ", 1]/",
+      g_name, "[", item_index, ",", item_index, "]"
+    )
     algebra_residual_var <- paste0(
-      modifier,
-      " - pred_cov[",
+      "(", modifier, " - pred_cov[",
       item_index,
       ", ",
       item_index,
-      "]"
+      "])/(",
+      g_name, "[", item_index, ",", item_index, "]^2)"
     )
     # Add constraints and also set the respective intercepts and variances to the values found there
     mxMod <- OpenMx::mxModel(
@@ -526,4 +623,90 @@ set_ordered_delta_constraints <- function(mxMod, parameter_table) {
   }
 
   return(mxMod)
+}
+
+#' check_ordered_identification
+#'
+#' Checks that each ordered item has the constraints required for
+#' identification. An ordered item needs (1) a *scale* constraint and (2) a
+#' *location* constraint, otherwise the model is underidentified (the likelihood
+#' is invariant along at least one direction and the optimizer will not find a
+#' unique solution).
+#'
+#' Scale is identified if the residual variance is fixed at a constant, a delta
+#' constraint (x ~*~ x) is present, or a threshold is fixed at a non-zero
+#' constant. Location is identified if the intercept is fixed at a constant, a
+#' delta constraint is present, or any threshold is fixed at a constant.
+#' Moderated (definition-variable) variances, intercepts, loadings, or
+#' thresholds do NOT provide these constraints, because the indeterminacy can be
+#' absorbed into the moderation parameters.
+#'
+#' @param parameter_table the parameter table object
+#' @param ordered vector with the names of the ordered items
+#' @returns the parameter table (invisibly); issues warnings for items that
+#'   lack a scale or location constraint
+#' @noRd
+check_ordered_identification <- function(parameter_table, ordered) {
+  if (is.null(ordered)) {
+    return(invisible(parameter_table))
+  }
+  pt <- parameter_table$parameters
+
+  for (ord in ordered) {
+    # a delta constraint fixes both the total variance and the mean
+    has_delta <- any(pt$lhs == ord & pt$op == "~*~" & pt$rhs == ord)
+    if (has_delta) {
+      next
+    }
+
+    th_rows <- pt[pt$lhs == ord & pt$op == "|", , drop = FALSE]
+    th_values <- suppressWarnings(as.numeric(th_rows$modifier))
+    th_fixed <- !is.na(th_values)
+
+    # scale: residual variance fixed at a constant, or a threshold fixed at a
+    # non-zero constant
+    var_rows <- pt[pt$lhs == ord & pt$op == "~~" & pt$rhs == ord, , drop = FALSE]
+    var_values <- suppressWarnings(as.numeric(var_rows$modifier))
+    scale_ok <- any(!is.na(var_values)) || any(th_fixed & th_values != 0)
+
+    # location: intercept fixed at a constant, or any threshold fixed at a
+    # constant
+    int_rows <- pt[pt$lhs == ord & pt$op == "~" & pt$rhs == "1", , drop = FALSE]
+    int_values <- suppressWarnings(as.numeric(int_rows$modifier))
+    location_ok <- any(!is.na(int_values)) || any(th_fixed)
+
+    if (!scale_ok || !location_ok) {
+      missing <- c(
+        if (!scale_ok) "scale",
+        if (!location_ok) "location"
+      )
+      msg <- paste0(
+        "Ordered item '", ord, "' has no ", paste(missing, collapse = " and "),
+        " constraint, so the model may be underidentified (the likelihood is ",
+        "flat along at least one direction)."
+      )
+      if (!scale_ok) {
+        msg <- paste0(
+          msg,
+          " Scale: fix the residual variance at a constant (e.g., '", ord,
+          " ~~ 1*", ord, "'), use ordered_parameterization = 'theta' or ",
+          "'delta' without manually specifying variances for ordered items, ",
+          "or fix a threshold at a non-zero value (e.g., '", ord,
+          " | -1*t1 + t2'). Moderated variances, loadings, or thresholds do ",
+          "not identify the scale."
+        )
+      }
+      if (!location_ok) {
+        msg <- paste0(
+          msg,
+          " Location: fix the intercept at a constant (e.g., '", ord,
+          " ~ 0*1') or fix one threshold at a constant (e.g., '", ord,
+          " | 0*t1 + t2 + t3'). Moderated intercepts or thresholds do not ",
+          "identify the location."
+        )
+      }
+      warning(msg, call. = FALSE)
+    }
+  }
+  invisible(parameter_table)
 }

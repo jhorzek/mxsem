@@ -28,7 +28,7 @@ std::vector<std::string> split_string_all(const std::string& str, const char at)
     case '}':
       n_curly_open--;
       if(n_curly_open < 0){
-        Rcpp::stop("Error parsing the syntax: Found a closing curly brace } without an opening curly brance {. The last line was "  +
+        Rcpp::stop("Error parsing the syntax: Found a closing curly brace } without an opening curly brace {. The last line was "  +
           str);
       }
       break;

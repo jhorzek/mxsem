@@ -62,11 +62,7 @@ initialize_mx_model <- function(
   mx_data
 ) {
   mxMod <- OpenMx::mxModel(
-    model = ifelse(
-      test = model_name == "",
-      NA,
-      model_name
-    ),
+    model = if (model_name == "") NA else model_name,
     type = "RAM",
     manifestVars = parameter_table$variables$manifests,
     latentVars = parameter_table$variables$latents,
@@ -243,7 +239,7 @@ parse_bounds <- function(bound) {
     return(as.numeric(bound))
   }
 
-  stop("Invalid bound", bound)
+  stop("Invalid bound: '", bound, "'. Bounds must be numeric, e.g., 'v > 0'.")
 }
 
 #' add_algebra
@@ -369,6 +365,18 @@ add_user_defined <- function(mxMod, parameter_table) {
 #' @returns the mxModel object
 #' @noRd
 add_fitfunction <- function(mxMod, fitfunction, ordered) {
+  if (
+    !is.character(fitfunction) &&
+      inherits(fitfunction, "MxFitFunctionWLS") &&
+      imxHasDefinitionVariable(mxMod)
+  ) {
+    stop(
+      "DWLS (mxFitFunctionWLS) cannot be estimated with definition variables, ",
+      "because the model-implied moments differ across rows. Use ",
+      "mxFitFunctionML (joint ML) instead, or remove the definition variables. ",
+      "With fitfunction = 'auto', mxsem switches to ML automatically."
+    )
+  }
   if (is.character(fitfunction) && fitfunction == "auto") {
     if (!is.null(ordered)) {
       if ((!imxHasDefinitionVariable(mxMod))) {

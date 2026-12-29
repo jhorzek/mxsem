@@ -191,9 +191,12 @@
 #' @encoding UTF-8
 #' @param model model syntax similar to **lavaan**'s syntax
 #' @param ordered vector with names of the items that are ordered
-#' @param ordered_parameterization One of 'theta' or 'none'. When set to 'theta' (default), *residual* variances of the latent factors
-#' underlying each ordered variable will be constrained to 1 and the means to 0. To freely estimate a residual variance, you have to give the
-#' parameter a name in the syntax (e.g., `z1 ~~ var_z1*z1`). When set to 'none', no scaling will be automatically implemented.
+#' @param ordered_parameterization One of 'theta', 'delta', or 'none'. When set to 'theta' (default), *residual* variances of the latent factors
+#' underlying each ordered variable will be constrained to 1 and the means to 0. When set to 'delta', the *total* variances of the latent
+#' responses are constrained to 1 (or to the value given in the `x ~*~ x` notation) and the means to 0. When set to 'none', no scaling will be
+#' automatically implemented. Note that each ordered item needs a scale and a location constraint for the model to be identified; mxsem warns
+#' when an ordered item lacks these (see `check_identification` for a numerical check of the fitted model). Manually specified (moderated)
+#' variances, intercepts, or thresholds do not provide these constraints.
 #' @param scale_loadings should the first loading of each latent variable be used for scaling?
 #' @param scale_latent_variances should the latent variances be used for scaling?
 #' @param add_intercepts should intercepts for manifest variables be added automatically? If set to false, intercepts must be added manually. If no intercepts
@@ -303,6 +306,10 @@ create_parameter_table <- function(
       parameter_table = _,
       ordered = ordered,
       ordered_parameterization = ordered_parameterization
+    ) |>
+    check_ordered_identification(
+      parameter_table = _,
+      ordered = ordered
     ) |>
     fix_parameters(parameter_table = _) |>
     preprocess_algebras_from_modifier(
