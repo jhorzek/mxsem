@@ -30,7 +30,7 @@ std::vector<std::string> clean_syntax(const std::string& syntax) {
         break;
       n_curly_open--;
       if(n_curly_open < 0){
-        Rcpp::stop("Error parsing the syntax: Found a closing curly brace } without an opening curly brance {. The last line was "  +
+        Rcpp::stop("Error parsing the syntax: Found a closing curly brace } without an opening curly brace {. The last line was "  +
           current_syntax);
       }
       break;
@@ -81,7 +81,7 @@ std::vector<std::string> clean_syntax(const std::string& syntax) {
     default:
         if(is_comment)
           break;
-        if(char_in_string(c, "+*=~:")){
+        if(char_in_string(c, "+*=~:|")){
           // is_open allows for line breaks.
           is_open = true;
         }else{

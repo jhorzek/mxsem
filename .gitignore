@@ -11,3 +11,7 @@ inst/doc
 /Meta/
 cran-comments.md
 CRAN-SUBMISSION
+/*.R
+sbx_setup.sh
+.vibe
+_tmp
